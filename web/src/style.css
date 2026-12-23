@@ -378,6 +378,82 @@ body {
   }
 }
 
+/* —— Pagination —— */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.page-numbers {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.15rem;
+  height: 2.15rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color 0.2s var(--ease),
+    background 0.2s var(--ease),
+    border-color 0.2s var(--ease);
+}
+
+a.page-btn:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+a.page-btn:active {
+  transform: scale(0.97);
+}
+
+.page-btn.is-active {
+  background: var(--accent-dim);
+  border-color: rgba(61, 214, 140, 0.35);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.page-btn.is-disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.page-nav {
+  font-family: var(--font-body);
+  padding: 0 0.7rem;
+}
+
+.page-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  user-select: none;
+}
+
 /* —— Shared surfaces —— */
 .card {
   background: var(--surface);
@@ -703,7 +779,8 @@ body {
 /* —— Focus —— */
 a:focus-visible,
 .tab:focus-visible,
-.report-card:focus-visible {
+.report-card:focus-visible,
+.page-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }

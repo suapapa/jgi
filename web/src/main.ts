@@ -39,6 +39,8 @@ interface ReportPayload {
   market_label?: string;
 }
 
+const PAGE_SIZE = 10;
+
 const app = document.getElementById("app")!;
 
 function slugFromPath(): string | null {
@@ -51,8 +53,19 @@ function galleryFromQuery(): string | null {
   return new URLSearchParams(location.search).get("gallery");
 }
 
-function listHref(galleryKey?: string | null): string {
-  return galleryKey ? `/?gallery=${encodeURIComponent(galleryKey)}` : "/";
+/** 목록 화면의 현재 페이지 (?page=2, 1 이상 정수). */
+function pageFromQuery(): number {
+  const raw = new URLSearchParams(location.search).get("page");
+  const n = raw ? Number.parseInt(raw, 10) : 1;
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+function listHref(galleryKey?: string | null, page?: number): string {
+  const params = new URLSearchParams();
+  if (galleryKey) params.set("gallery", galleryKey);
+  if (page && page > 1) params.set("page", String(page));
+  const qs = params.toString();
+  return qs ? `/?${qs}` : "/";
 }
 
 const KST: Intl.DateTimeFormatOptions = { timeZone: "Asia/Seoul" };
@@ -207,10 +220,70 @@ function renderTabs(
   return `<nav class="tabs" role="tablist" aria-label="갤러리 선택">${tabs}</nav>`;
 }
 
+function buildPageItems(current: number, total: number): (number | "ellipsis")[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages = new Set<number>([1, total, current]);
+  if (current - 1 > 1) pages.add(current - 1);
+  if (current + 1 < total) pages.add(current + 1);
+  if (current <= 3) {
+    pages.add(2);
+    pages.add(3);
+    pages.add(4);
+  } else if (current >= total - 2) {
+    pages.add(total - 1);
+    pages.add(total - 2);
+    pages.add(total - 3);
+  }
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const items: (number | "ellipsis")[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) {
+      items.push("ellipsis");
+    }
+    items.push(sorted[i]);
+  }
+  return items;
+}
+
+function renderPagination(
+  galleryKey: string,
+  currentPage: number,
+  totalPages: number,
+): string {
+  if (totalPages <= 1) return "";
+
+  const prev =
+    currentPage > 1
+      ? `<a class="page-btn page-nav" href="${listHref(galleryKey, currentPage - 1)}" rel="prev" aria-label="이전 페이지">‹ 이전</a>`
+      : `<span class="page-btn page-nav is-disabled" aria-disabled="true">‹ 이전</span>`;
+
+  const next =
+    currentPage < totalPages
+      ? `<a class="page-btn page-nav" href="${listHref(galleryKey, currentPage + 1)}" rel="next" aria-label="다음 페이지">다음 ›</a>`
+      : `<span class="page-btn page-nav is-disabled" aria-disabled="true">다음 ›</span>`;
+
+  const nums = buildPageItems(currentPage, totalPages)
+    .map((item) => {
+      if (item === "ellipsis") {
+        return `<span class="page-ellipsis" aria-hidden="true">…</span>`;
+      }
+      if (item === currentPage) {
+        return `<span class="page-btn page-num is-active" aria-current="page">${item}</span>`;
+      }
+      return `<a class="page-btn page-num" href="${listHref(galleryKey, item)}" aria-label="${item} 페이지">${item}</a>`;
+    })
+    .join("");
+
+  return `<nav class="pagination" aria-label="페이지 이동">${prev}<div class="page-numbers">${nums}</div>${next}</nav>`;
+}
+
 function renderList(
   galleries: GalleryInfo[],
   all: ReportEntry[],
   activeKey: string,
+  requestedPage: number,
 ): void {
   const activeGallery =
     galleries.find((g) => g.key === activeKey) ?? galleries[0];
@@ -219,8 +292,12 @@ function renderList(
     counts[e.gallery] = (counts[e.gallery] ?? 0) + 1;
   }
   const entries = all.filter((e) => e.gallery === activeGallery.key);
+  const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(1, requestedPage), totalPages);
+  const startIdx = (currentPage - 1) * PAGE_SIZE;
+  const pageEntries = entries.slice(startIdx, startIdx + PAGE_SIZE);
 
-  const items = entries
+  const items = pageEntries
     .map(
       (e) => `
       <a class="report-card card" href="/reports/${encodeURIComponent(e.slug)}">
@@ -232,17 +309,23 @@ function renderList(
     )
     .join("");
 
+  const pagination = renderPagination(activeGallery.key, currentPage, totalPages);
   const body = entries.length
-    ? `<section class="report-grid">${items}</section>`
+    ? `<section class="report-grid">${items}</section>${pagination}`
     : `<section class="empty card">
          <h2>${escapeHtml(activeGallery.name)} 리포트가 없습니다</h2>
          <p>스케줄러가 전날 리포트를 생성할 때까지 기다리거나, 서버에서 수동 작업을 실행하세요.</p>
        </section>`;
 
+  const pageMeta =
+    totalPages > 1
+      ? ` · <span class="count">${currentPage}</span> / ${totalPages} 페이지`
+      : "";
+
   renderShell(`
     <section class="list-hero">
       <h1>일일 민심 리포트</h1>
-      <p>${escapeHtml(activeGallery.name)} · <span class="count">${entries.length}</span>개 보관 중</p>
+      <p>${escapeHtml(activeGallery.name)} · <span class="count">${entries.length}</span>개 보관 중${pageMeta}</p>
     </section>
     ${renderTabs(galleries, activeGallery.key, counts)}
     ${body}
@@ -303,7 +386,7 @@ async function boot(): Promise<void> {
         galleries.find((g) => g.key === requested)?.key ??
         galleries[0]?.key ??
         "krstock";
-      renderList(galleries, entries, activeKey);
+      renderList(galleries, entries, activeKey, pageFromQuery());
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

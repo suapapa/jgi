@@ -88,7 +88,7 @@ const md = `# 해외주식 갤러리 민심 리포트 (2026-09-27)
 _생성: 2026-09-28 07:40:00 KST_
 `;
 
-function makeFetch() {
+function makeFetch(reports = [krEntry, tbEntry]) {
   return async (u) => {
     const p = String(u);
     let body;
@@ -102,13 +102,13 @@ function makeFetch() {
         gallery_short_name: "해외주식",
         market_label: "해외(미국) 시장 심리",
       };
-    } else if (p.startsWith("/api/reports")) body = [krEntry, tbEntry];
+    } else if (p.startsWith("/api/reports")) body = reports;
     else throw new Error("unexpected fetch " + p);
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
   };
 }
 
-async function render(pageUrl) {
+async function render(pageUrl, reports) {
   const vc = new VirtualConsole();
   const dom = new JSDOM(html, {
     url: pageUrl,
@@ -117,7 +117,7 @@ async function render(pageUrl) {
     virtualConsole: vc,
   });
   const { window } = dom;
-  window.fetch = makeFetch();
+  window.fetch = makeFetch(reports);
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   window.requestAnimationFrame = (cb) => setTimeout(cb, 0);
   window.eval(bundle);
@@ -176,6 +176,44 @@ const q = (doc, sel) => Array.from(doc.querySelectorAll(sel));
     check("breadcrumb → 해외주식 목록", doc.querySelector(".breadcrumb a").getAttribute("href") === "/?gallery=tenbagger", doc.querySelector(".breadcrumb a").getAttribute("href"));
     check("마크다운 표 렌더", doc.querySelectorAll(".prose table").length >= 1);
     check("화제 종목 표 내용", doc.body.textContent.includes("APP"));
+  }
+
+  // 5) 페이지네이션 (25개 = 10/10/5, 총 3페이지)
+  {
+    const many = Array.from({ length: 25 }, (_, i) => {
+      const n = String(i + 1).padStart(2, "0");
+      return {
+        ...krEntry,
+        slug: `jgi_daily_2026-09-${n}`,
+        filename: `jgi_daily_2026-09-${n}.md`,
+        start_date: `2026-09-${n}`,
+        end_date: `2026-09-${n}`,
+        title: `한국주식 · 2026-09-${n} 민심 리포트`,
+      };
+    });
+    const doc1 = await render("http://localhost/", many);
+    check("1페이지 카드 10개", q(doc1, ".report-card").length === 10);
+    check("페이지네이션 표시", !!doc1.querySelector(".pagination"));
+    check("1페이지 이전 버튼 비활성", doc1.querySelector(".page-nav").classList.contains("is-disabled"));
+    check("1페이지 활성 번호", doc1.querySelector(".page-num.is-active").textContent === "1");
+    check("hero 페이지 표시", doc1.querySelector(".list-hero p").textContent.includes("1 / 3 페이지"), doc1.querySelector(".list-hero p").textContent);
+
+    const doc2 = await render("http://localhost/?gallery=krstock&page=2", many);
+    check("2페이지 카드 10개", q(doc2, ".report-card").length === 10);
+    check("2페이지 첫 카드 = 11번", q(doc2, ".report-card")[0].textContent.includes("2026-09-11"));
+    check("2페이지 활성 번호", doc2.querySelector(".page-num.is-active").textContent === "2");
+    check("2페이지 이전 링크 page 생략", doc2.querySelector('a[rel="prev"]').getAttribute("href") === "/?gallery=krstock");
+    check("2페이지 다음 링크 page=3", doc2.querySelector('a[rel="next"]').getAttribute("href") === "/?gallery=krstock&page=3");
+
+    const doc3 = await render("http://localhost/?gallery=krstock&page=99", many);
+    check("범위 초과 page → 마지막 페이지(3) 보정", q(doc3, ".report-card").length === 5 && doc3.querySelector(".page-num.is-active").textContent === "3");
+    check("3페이지 다음 버튼 비활성", q(doc3, ".page-nav")[1].classList.contains("is-disabled"));
+  }
+
+  // 6) 항목 10개 이하 → 페이지네이션 숨김
+  {
+    const doc = await render("http://localhost/", [krEntry, tbEntry]);
+    check("1페이지뿐이면 페이지네이션 숨김", !doc.querySelector(".pagination"));
   }
 
   console.log(fails.length ? `\n${fails.length} FAILED: ${fails.join(", ")}` : "\nALL PASS");
